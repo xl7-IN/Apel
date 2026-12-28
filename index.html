@@ -3,79 +3,126 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Uji Kamera Apel</title>
+<title>Absen Apel Pagi</title>
 <style>
-  body { margin:0; padding:16px; font-family:system-ui,sans-serif; background:#eef2f0; color:#14261f; }
-  h1 { font-size:1.3rem; }
-  button, input { box-sizing:border-box; width:100%; padding:14px; border-radius:8px; font-size:1rem; margin-bottom:8px; }
+  body { margin:0 auto; max-width:420px; padding:16px; font-family:system-ui,sans-serif; background:#eef2f0; color:#14261f; }
+  button, input { box-sizing:border-box; width:100%; padding:14px; border-radius:8px; font-size:1rem; margin-bottom:10px; }
   button { border:0; background:#1f6b4a; color:#fff; }
+  button:disabled { opacity:.5; }
   input { border:1px solid #889; }
-  video, img { width:100%; border-radius:8px; }
-  pre { white-space:pre-wrap; word-break:break-word; background:#fff; padding:12px; border-radius:8px; }
+  video { width:100%; border-radius:8px; transform:scaleX(-1); }
+  #pesan { background:#fff; padding:14px; border-radius:8px; font-weight:600; }
+  [hidden] { display:none !important; }
 </style>
 </head>
 <body>
-  <h1>Uji kamera, lokasi, dan server</h1>
-  <input id="url" type="url" placeholder="Tempel URL Apps Script (/exec)">
-  <button onclick="bukaKamera()">1. Buka kamera depan</button>
-  <video id="video" autoplay playsinline muted></video>
-  <button onclick="ambilFoto()">2. Ambil swafoto</button>
-  <img id="hasil" alt="Hasil swafoto" hidden>
-  <button onclick="cekLokasi()">3. Cek lokasi</button>
-  <button onclick="kirim()">4. Kirim uji ke server</button>
-  <pre id="log"></pre>
+  <h1>Absen apel pagi</h1>
+  <p id="pesan">Siap.</p>
+
+  <section id="daftar" hidden>
+    <input id="nip" inputmode="numeric" placeholder="NIP">
+    <input id="email" type="email" placeholder="Email terdaftar">
+    <button onclick="mintaOtp(this)">Kirim kode ke email</button>
+    <input id="otp" inputmode="numeric" placeholder="Kode 6 angka">
+    <button onclick="daftar(this)">Daftarkan HP ini</button>
+  </section>
+
+  <section id="absen" hidden>
+    <button onclick="mulai(this)">Mulai absen</button>
+    <video id="video" autoplay playsinline muted hidden></video>
+    <button id="kirim" onclick="kirim(this)" hidden>Ambil foto dan absen</button>
+  </section>
 
 <script>
-  var foto = '', lokasi = null;
+  var URL_API = 'https://script.google.com/macros/s/AKfycbx7uDY4bq7u4yrY_z3nb_C5cMNNUbi_bomSlA76VNzab-3ZhkpFZhj_BmYqVY5sMgPU/exec';
   function el(id) { return document.getElementById(id); }
-  function catat(t) { el('log').textContent += t + '\n'; }
+  function pesan(t) { el('pesan').textContent = t; }
+  function simpan(k, v) { localStorage.setItem(k, v); }
+  function ambil(k) { return localStorage.getItem(k); }
+  if (!ambil('hp')) simpan('hp', Date.now() + '-' + Math.random().toString(36).slice(2));
 
-  function bukaKamera() {
-    if (!navigator.mediaDevices) { catat('Kamera GAGAL: tidak didukung browser ini'); return; }
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })
-      .then(function (s) { el('video').srcObject = s; catat('Kamera BERHASIL'); })
-      .catch(function (e) { catat('Kamera GAGAL: ' + e.name); });
+  function tampil() {
+    el('daftar').hidden = !!ambil('token');
+    el('absen').hidden = !ambil('token');
   }
 
-  function ambilFoto() {
+  // Ulangi otomatis hingga 3 kali jika jaringan atau server sibuk
+  function api(data, sisa) {
+    if (sisa === undefined) sisa = 2;
+    return fetch(URL_API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(data) })
+      .then(function (r) { return r.json(); })
+      .catch(function (e) {
+        if (!sisa) throw new Error('Server tidak terjangkau, coba lagi');
+        return new Promise(function (ok) { setTimeout(ok, 2000 + Math.random() * 3000); })
+          .then(function () { return api(data, sisa - 1); });
+      })
+      .then(function (j) { if (!j.ok) throw new Error(j.pesan); return j; });
+  }
+
+  function jalankan(tombol, kerja) {
+    tombol.disabled = true;
+    pesan('Memproses...');
+    kerja().catch(function (e) { pesan(e.message); }).then(function () { tombol.disabled = false; });
+  }
+  function akun() { return { nip: ambil('nip'), token: ambil('token') }; }
+  function isian(aksi) {
+    return { aksi: aksi, nip: el('nip').value.trim(), email: el('email').value.trim(), otp: el('otp').value.trim(), hp: ambil('hp') };
+  }
+
+  function mintaOtp(b) {
+    jalankan(b, function () { return api(isian('otp'), 0).then(function () { pesan('Kode terkirim. Cek email Anda.'); }); });
+  }
+  function daftar(b) {
+    jalankan(b, function () {
+      var d = isian('daftar');
+      return api(d, 0).then(function (j) {
+        simpan('nip', d.nip); simpan('token', j.token); tampil(); pesan('HP berhasil didaftarkan.');
+      });
+    });
+  }
+
+  function matikanKamera() {
     var v = el('video');
-    if (!v.videoWidth) { catat('Buka kamera dulu'); return; }
+    if (v.srcObject) v.srcObject.getTracks().forEach(function (t) { t.stop(); });
+    v.hidden = el('kirim').hidden = true;
+  }
+
+  function mulai(b) {
+    jalankan(b, function () {
+      return api(Object.assign({ aksi: 'mulai' }, akun())).then(function (j) {
+        return navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } }).then(function (s) {
+          el('video').srcObject = s;
+          el('video').hidden = el('kirim').hidden = false;
+          pesan(j.nama + ', berfotolah dengan gaya: ' + j.gaya);
+        });
+      });
+    });
+  }
+
+  function lokasi() {
+    return new Promise(function (ok, gagal) {
+      navigator.geolocation.getCurrentPosition(ok, function () { gagal(new Error('Izinkan akses lokasi, lalu coba lagi')); },
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+    });
+  }
+
+  function kirim(b) {
+    var v = el('video');
+    if (!v.videoWidth) { pesan('Kamera belum siap'); return; }
     var c = document.createElement('canvas');
     var skala = Math.min(1, 640 / v.videoWidth);
     c.width = v.videoWidth * skala;
     c.height = v.videoHeight * skala;
     c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-    foto = c.toDataURL('image/jpeg', 0.7);
-    el('hasil').src = foto;
-    el('hasil').hidden = false;
-    catat('Foto diambil');
+    var foto = c.toDataURL('image/jpeg', 0.7);
+    jalankan(b, function () {
+      return lokasi().then(function (p) {
+        return api(Object.assign({ aksi: 'absen', foto: foto, lat: p.coords.latitude, lng: p.coords.longitude, akurasi: p.coords.accuracy }, akun()));
+      }).then(function (j) { matikanKamera(); pesan('Tercatat: ' + j.status + ' pukul ' + j.jam); });
+    });
   }
 
-  function cekLokasi() {
-    navigator.geolocation.getCurrentPosition(
-      function (p) {
-        lokasi = { lat: p.coords.latitude, lng: p.coords.longitude, akurasi: p.coords.accuracy };
-        catat('Lokasi BERHASIL, akurasi ' + Math.round(lokasi.akurasi) + ' m');
-      },
-      function (e) { catat('Lokasi GAGAL: ' + e.message); },
-      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
-    );
-  }
-
-  function kirim() {
-    var url = el('url').value.trim();
-    if (!url || !foto) { catat('Isi URL dan ambil foto dulu'); return; }
-    catat('Mengirim...');
-    // text/plain menghindari preflight CORS yang tidak dilayani Apps Script
-    fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ foto: foto, lokasi: lokasi })
-    })
-      .then(function (r) { return r.json(); })
-      .then(function (j) { catat('Server: ' + JSON.stringify(j)); })
-      .catch(function (e) { catat('Kirim GAGAL: ' + e.message); });
-  }
+  tampil();
 </script>
 </body>
 </html>
