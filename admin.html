@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin Absen Apel</title>
+<style>
+  body { margin:0 auto; max-width:800px; padding:16px; font-family:system-ui,sans-serif; background:#eef2f0; color:#14261f; }
+  input, button { padding:10px; border-radius:6px; border:1px solid #889; font-size:1rem; margin:0 4px 6px 0; }
+  button { background:#1f6b4a; color:#fff; border:0; }
+  .orang { background:#fff; padding:12px; border-radius:8px; margin-bottom:8px; }
+  .ditandai { border-left:6px solid #c46a00; }
+  img { display:block; max-width:100%; margin-top:8px; border-radius:8px; }
+  #angka { font-size:1.15rem; font-weight:700; }
+</style>
+</head>
+<body>
+  <h1>Dashboard apel</h1>
+  <input type="date" id="tanggal"><button onclick="muat()">Tampilkan</button>
+  <input id="cari" placeholder="Cari nama atau unit" oninput="gambar()">
+  <p id="pesan"></p>
+  <p id="angka"></p>
+  <div id="daftar"></div>
+  <details>
+    <summary>Tambah pegawai</summary>
+    <input id="bNip" placeholder="NIP"><input id="bNama" placeholder="Nama">
+    <input id="bUnit" placeholder="Unit"><input id="bEmail" placeholder="Email">
+    <button onclick="tambah()">Simpan pegawai</button>
+  </details>
+
+<script>
+  var URL_API = 'https://script.google.com/macros/s/AKfycbx7uDY4bq7u4yrY_z3nb_C5cMNNUbi_bomSlA76VNzab-3ZhkpFZhj_BmYqVY5sMgPU/exec';
+  var data = [];
+  function el(id) { return document.getElementById(id); }
+  function pesan(t) { el('pesan').textContent = t; }
+
+  function api(perintah, isi) {
+    var d = Object.assign({ aksi: 'admin', perintah: perintah, nip: localStorage.getItem('nip'), token: localStorage.getItem('token') }, isi);
+    return fetch(URL_API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(d) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (!j.ok) throw new Error(j.pesan); return j; });
+  }
+  function galat(e) { pesan(e.message); }
+
+  function muat() {
+    pesan('Memuat...');
+    api('rekapHari', { tanggal: el('tanggal').value }).then(function (j) {
+      data = j.daftar; el('tanggal').value = j.tanggal; pesan(''); gambar();
+    }).catch(galat);
+  }
+
+  function buat(induk, tag, teks) {
+    var e = document.createElement(tag);
+    if (teks) e.textContent = teks;
+    induk.appendChild(e);
+    return e;
+  }
+
+  function gambar() {
+    var hitung = { Hadir: 0, Terlambat: 0, 'Belum absen': 0 };
+    data.forEach(function (o) { hitung[o.status]++; });
+    el('angka').textContent = 'Hadir ' + hitung.Hadir + ', terlambat ' + hitung.Terlambat + ', belum absen ' + hitung['Belum absen'];
+    var q = el('cari').value.toLowerCase();
+    el('daftar').textContent = '';
+    data.filter(function (o) { return (o.nama + ' ' + o.unit).toLowerCase().indexOf(q) >= 0; }).forEach(function (o) {
+      var k = buat(el('daftar'), 'div');
+      k.className = 'orang' + (o.tanda ? ' ditandai' : '');
+      buat(k, 'strong', o.nama + ' (' + o.unit + ')');
+      buat(k, 'div', o.status + (o.jam ? ' pukul ' + o.jam + ', jarak ' + o.jarak + ' m' : ''));
+      if (o.gaya) buat(k, 'div', 'Gaya diminta: ' + o.gaya);
+      if (o.tanda) buat(k, 'div', 'Perlu dicek: ' + o.tanda);
+      if (o.catatan) buat(k, 'div', 'Catatan: ' + o.catatan);
+      if (o.foto) {
+        buat(k, 'button', 'Lihat foto').onclick = function () {
+          var b = this; b.disabled = true;
+          api('foto', { foto: o.foto }).then(function (j) { buat(k, 'img').src = j.data; }).catch(galat);
+        };
+        buat(k, 'button', 'Beri catatan').onclick = function () {
+          var i = buat(k, 'input'); i.value = o.catatan; i.placeholder = 'Catatan';
+          var s = buat(k, 'button', 'Simpan catatan'); this.disabled = true;
+          s.onclick = function () { api('catatan', { id: o.id, teks: i.value }).then(muat).catch(galat); };
+        };
+      }
+      buat(k, 'button', 'Reset HP').onclick = function () {
+        if (this.textContent === 'Reset HP') { this.textContent = 'Yakin reset?'; return; }
+        api('resetHP', { target: o.nip }).then(function () { pesan('HP ' + o.nama + ' sudah direset'); }).catch(galat);
+      };
+    });
+  }
+
+  function tambah() {
+    var isi = ['bNip', 'bNama', 'bUnit', 'bEmail'].map(function (i) { return el(i).value; });
+    api('tambah', { data: isi }).then(function () { muat(); }).catch(galat);
+  }
+
+  if (localStorage.getItem('token')) muat();
+  else pesan('Daftarkan HP atau browser ini dulu lewat halaman absen.');
+</script>
+</body>
+</html>
