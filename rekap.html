@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rekap Apel Bulanan</title>
+<style>
+  body { margin:0 auto; max-width:420px; padding:16px; font-family:system-ui,sans-serif; background:#eef2f0; color:#14261f; }
+  input, button { box-sizing:border-box; width:100%; padding:14px; border-radius:8px; border:1px solid #889; font-size:1rem; margin-bottom:10px; }
+  button { background:#1f6b4a; color:#fff; border:0; }
+  button:disabled { opacity:.5; }
+</style>
+</head>
+<body>
+  <h1>Rekap apel bulanan</h1>
+  <input type="month" id="bulan">
+  <button onclick="unduh(this)">Unduh Excel</button>
+  <p id="pesan"></p>
+
+<script>
+  var URL_API = 'https://script.google.com/macros/s/AKfycbx7uDY4bq7u4yrY_z3nb_C5cMNNUbi_bomSlA76VNzab-3ZhkpFZhj_BmYqVY5sMgPU/exec';
+  function el(id) { return document.getElementById(id); }
+
+  function unduh(tombol) {
+    tombol.disabled = true;
+    el('pesan').textContent = 'Menyusun rekap...';
+    fetch(URL_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ aksi: 'admin', perintah: 'rekap', bulan: el('bulan').value,
+        nip: localStorage.getItem('nip'), token: localStorage.getItem('token') })
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j.ok) throw new Error(j.pesan);
+        var byte = Uint8Array.from(atob(j.data), function (c) { return c.charCodeAt(0); });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([byte], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        a.download = j.nama;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        el('pesan').textContent = 'Rekap diunduh: ' + j.nama;
+      })
+      .catch(function (e) { el('pesan').textContent = e.message; })
+      .then(function () { tombol.disabled = false; });
+  }
+</script>
+</body>
+</html>
