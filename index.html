@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uji Kamera Apel</title>
+<style>
+  body { margin:0; padding:16px; font-family:system-ui,sans-serif; background:#eef2f0; color:#14261f; }
+  h1 { font-size:1.3rem; }
+  button, input { box-sizing:border-box; width:100%; padding:14px; border-radius:8px; font-size:1rem; margin-bottom:8px; }
+  button { border:0; background:#1f6b4a; color:#fff; }
+  input { border:1px solid #889; }
+  video, img { width:100%; border-radius:8px; }
+  pre { white-space:pre-wrap; word-break:break-word; background:#fff; padding:12px; border-radius:8px; }
+</style>
+</head>
+<body>
+  <h1>Uji kamera, lokasi, dan server</h1>
+  <input id="url" type="url" placeholder="Tempel URL Apps Script (/exec)">
+  <button onclick="bukaKamera()">1. Buka kamera depan</button>
+  <video id="video" autoplay playsinline muted></video>
+  <button onclick="ambilFoto()">2. Ambil swafoto</button>
+  <img id="hasil" alt="Hasil swafoto" hidden>
+  <button onclick="cekLokasi()">3. Cek lokasi</button>
+  <button onclick="kirim()">4. Kirim uji ke server</button>
+  <pre id="log"></pre>
+
+<script>
+  var foto = '', lokasi = null;
+  function el(id) { return document.getElementById(id); }
+  function catat(t) { el('log').textContent += t + '\n'; }
+
+  function bukaKamera() {
+    if (!navigator.mediaDevices) { catat('Kamera GAGAL: tidak didukung browser ini'); return; }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })
+      .then(function (s) { el('video').srcObject = s; catat('Kamera BERHASIL'); })
+      .catch(function (e) { catat('Kamera GAGAL: ' + e.name); });
+  }
+
+  function ambilFoto() {
+    var v = el('video');
+    if (!v.videoWidth) { catat('Buka kamera dulu'); return; }
+    var c = document.createElement('canvas');
+    var skala = Math.min(1, 640 / v.videoWidth);
+    c.width = v.videoWidth * skala;
+    c.height = v.videoHeight * skala;
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    foto = c.toDataURL('image/jpeg', 0.7);
+    el('hasil').src = foto;
+    el('hasil').hidden = false;
+    catat('Foto diambil');
+  }
+
+  function cekLokasi() {
+    navigator.geolocation.getCurrentPosition(
+      function (p) {
+        lokasi = { lat: p.coords.latitude, lng: p.coords.longitude, akurasi: p.coords.accuracy };
+        catat('Lokasi BERHASIL, akurasi ' + Math.round(lokasi.akurasi) + ' m');
+      },
+      function (e) { catat('Lokasi GAGAL: ' + e.message); },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+    );
+  }
+
+  function kirim() {
+    var url = el('url').value.trim();
+    if (!url || !foto) { catat('Isi URL dan ambil foto dulu'); return; }
+    catat('Mengirim...');
+    // text/plain menghindari preflight CORS yang tidak dilayani Apps Script
+    fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ foto: foto, lokasi: lokasi })
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { catat('Server: ' + JSON.stringify(j)); })
+      .catch(function (e) { catat('Kirim GAGAL: ' + e.message); });
+  }
+</script>
+</body>
+</html>
